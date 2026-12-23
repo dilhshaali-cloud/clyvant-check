@@ -390,3 +390,8 @@ input.is-flash { animation: flash 1.4s ease-out; }
   .board.js-anim:not(.is-run) .read, .board.js-anim:not(.is-run) .result { opacity: 1; }
   .board.js-anim .bar__seg { width: var(--w); }
 }
+
+/* Check back on its own site, Dec 2026 */
+.log .log__plain li { display: block; }
+.daily__text .btn { margin-top: 20px; }
+.daily__text .small { margin-top: 12px; }

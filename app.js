@@ -1,7 +1,6 @@
 (function () {
   'use strict';
   var SITE = 'check.clyvant.ai';
-  var FORM_URL = 'https://submit.jotform.com/submit/263176319018054';
   var STORE = 'gmvmax-check-v3';
   var DAY = 86400000;
 
@@ -9,22 +8,16 @@
     US: { name: 'United States', form: 'United States', cur: 'USD', locale: 'en-US', dec: 2, fee: 6, perOrder: 0, vat: 0, smart: true, vatLabel: 'Sales tax in your prices %', feeNote: 'Referral fee. TikTok’s table says 6%; some sellers see 8% since 4 Aug 2026.' },
     UK: { name: 'United Kingdom', form: 'United Kingdom', cur: 'GBP', locale: 'en-GB', dec: 2, fee: 9, perOrder: 0, vat: 20, vatLabel: 'VAT in your prices %', feeNote: 'Commission, most categories, since 2 Sep 2024.' },
     EU: { name: 'Europe', form: 'Europe', cur: 'EUR', locale: 'en-IE', dec: 2, fee: 9, perOrder: 0, vat: 20, vatLabel: 'VAT in your prices %', feeNote: 'Commission, most categories, since 8 Jan 2026.', countries: { FR: 20, DE: 19, IT: 22, ES: 21, IE: 23, OT: 20 } },
-    MY: { name: 'Malaysia', form: 'Malaysia', cur: 'MYR', locale: 'en-MY', dec: 2, fee: 13.8, perOrder: 0.54, vat: 0, vatLabel: 'Tax in your prices %', feeNote: 'Commission by category plus the 3.78% transaction fee. RM0.54 per order.' },
+    MY: { name: 'Malaysia', form: 'Malaysia', cur: 'MYR', locale: 'en-MY', dec: 2, fee: 13.8, perOrder: 0.54, adTax: 0.08, vat: 0, vatLabel: 'Tax in your prices %', feeNote: 'Commission by category plus the 3.78% transaction fee. RM0.54 per order.' },
     ID: { name: 'Indonesia', form: 'Indonesia', cur: 'IDR', locale: 'id-ID', dec: 0, fee: 16, perOrder: 1250, vat: 0, vatLabel: 'PPN in your prices %', feeNote: 'Platform plus dynamic commission. Rp1,250 per order.' }
   };
   var COUNTRY_NAME = { FR: 'France', DE: 'Germany', IT: 'Italy', ES: 'Spain', IE: 'Ireland', OT: 'Other EU country' };
   var PAGE_PLACE = { 'france': ['EU', 'FR'], 'germany': ['EU', 'DE'], 'italy': ['EU', 'IT'], 'spain': ['EU', 'ES'], 'ireland': ['EU', 'IE'], 'united kingdom': ['UK'], 'united states': ['US'], 'malaysia': ['MY'], 'indonesia': ['ID'] };
 
-  /* Our shop in France. Orders placed 15 May to 14 Oct 2026, every one paid out.
-     Payout and product cost come from Finance, Statements, View by orders. */
-  var EXAMPLE = {
-    market: 'EU', country: 'FR', mode: 'payouts', costMode: 'total', roi: 2.75, start: '2026-05-15', end: '2026-10-14',
-    values: { cost: '9,234.07', gross: '25,379.49', gmv: '26,314.38', orders: '1,671', items: '2,079', creators: '20,571.26', payout: '13,406.21', vat: '20', prodTotal: '4,607.18', samples: '396', sampleCost: '2.23' }
-  };
   var READS = ['cost', 'gross', 'costAff', 'gmv', 'orders', 'items', 'creators', 'payout'];
   var FIELDS = READS.concat(['vat', 'unitCost', 'prodTotal', 'samples', 'sampleCost', 'fee', 'commission', 'ship', 'refunds', 'perOrder']);
   var INTEGER = { orders: true, items: true, samples: true };
-  var state = { market: 'EU', mode: 'payouts', costMode: 'item', example: false, roi: null, dates: null, src: {} };
+  var state = { market: 'MY', mode: 'payouts', costMode: 'item', example: false, roi: null, dates: null, src: {} };
   var $ = function (id) { return document.getElementById(id); };
   // Null-safe for pages cached before these elements existed.
   function setText(id, t) { var el = $(id); if (el) el.textContent = t; }
@@ -231,7 +224,6 @@
     $('perOrder').value = String(M.perOrder || 0);
     $('smartWrap').hidden = !M.smart;
     if (!M.smart) $('smart').checked = false;
-    $('eaMarket').value = M.form;
     setHidden('euNote', m !== 'EU');
     setHidden('shopsHint', m === 'EU');
     document.querySelectorAll('[data-cur]').forEach(function (el) { el.textContent = M.cur; });
@@ -297,9 +289,11 @@
       parts = { cut: (T - sales) + fees + creator + shipping, vat: vatQ, product: product, samples: samples };
     }
     var m = kept / T, back = m * G;
+    // TikTok bills tax on ads on top of the cost it shows (Malaysia: 8% DST). TikTok's own ROI stays on its own cost.
+    var tax = 1 + (MARKETS[state.market].adTax || 0), K = C * tax;
     var res = {
-      C: C, G: G, T: T, m: m, kept: kept, back: back, parts: parts, samples: samples,
-      credit: G / T, tiktokROI: G / C, realROI: Math.max(0, back / C), net: back - C, be: m > 0 ? 1 / m : Infinity,
+      C: C, K: K, tax: tax, G: G, T: T, m: m, kept: kept, back: back, parts: parts, samples: samples,
+      credit: G / T, tiktokROI: G / C, realROI: Math.max(0, back / K), net: back - K, be: m > 0 ? tax / m : Infinity,
       creators: isFinite(A) && A >= 0 ? A / T : null, adsOnCreators: isFinite(CA) && CA >= 0 ? CA / C : null
     };
     res.verdict = res.realROI >= 1.3 ? 'Scale' : (res.realROI >= 1 ? 'Keep' : 'Cut');
@@ -384,9 +378,8 @@
     else { pill.setAttribute('data-state', passed === counted.length ? 'ok' : 'warn'); $('checkPillText').textContent = passed + ' of ' + counted.length + ' checks passed' + (state.mode === 'estimate' ? ' · estimate' : ''); }
 
     if (r.missing) {
-      box.innerHTML = '<div class="result__empty"><p class="result__cap">' + esc(state.example ? 'Our shop' : 'Your shop') + '</p><p>Still needed: ' + esc(list(r.missing)) + '.</p><p><button type="button" class="textbtn" data-example>See our shop’s numbers</button></p></div>';
+      box.innerHTML = '<div class="result__empty"><p class="result__cap">' + esc(state.example ? 'Our shop' : 'Your shop') + '</p><p>Still needed: ' + esc(list(r.missing)) + '.</p></div>';
       shown.complete = false;
-      $('jfResult').value = '';
       save();
       return;
     }
@@ -418,7 +411,7 @@
       '<p class="result__tt">TikTok shows <s>' + r2(r.tiktokROI) + '</s></p>' +
       '<dl class="result__rows">' +
       '<div><dt>Break-even ROI</dt><dd>' + (isFinite(r.be) ? r2(r.be) : 'none') + '</dd></div>' +
-      '<div><dt>Ads</dt><dd>' + esc(fmtMoney(r.C)) + '</dd></div>' +
+      '<div><dt>' + (r.tax > 1 ? 'Ads, with 8% DST' : 'Ads') + '</dt><dd>' + esc(fmtMoney(r.K)) + '</dd></div>' +
       '<div><dt>Brought back after every cost</dt><dd>' + esc(fmtMoney(Math.max(0, r.back))) + '</dd></div>' +
       '<div class="' + (made ? 'is-made' : 'is-loss') + '"><dt>' + (made ? 'Made' : 'Lost') + '</dt><dd>' + esc(fmtMoney(Math.abs(r.net))) + '</dd></div>' +
       '</dl>' + bar +
@@ -428,7 +421,6 @@
       '<p class="result__note" aria-live="polite" id="copyNote"></p>';
     if (!shown.complete && shown.ran) countDown(r);
     shown.complete = true;
-    $('jfResult').value = $('eaBench').checked ? benchLine(r) : '';
     save();
   }
   function countDown(r) {
@@ -450,9 +442,6 @@
   function resultLine(r) {
     return 'GMV Max check (' + MARKETS[state.market].name + (state.mode === 'estimate' ? ', estimate' : '') + '): TikTok shows ROI ' + r2(r.tiktokROI) + '. After TikTok’s cut, VAT, product cost' + (r.samples > 0 ? ' and free samples' : '') + ', the real ROI is ' + r2(r.realROI) + '. Break-even ROI: ' + (isFinite(r.be) ? r2(r.be) : 'none') + '. GMV Max was credited with ' + pct(r.credit) + ' of all sales. Check yours: ' + SITE;
   }
-  function benchLine(r) {
-    return [state.market, state.mode, 'credit=' + r.credit.toFixed(3), 'roi=' + r.tiktokROI.toFixed(2), 'real=' + r.realROI.toFixed(2), 'be=' + (isFinite(r.be) ? r.be.toFixed(2) : 'inf'), 'kept=' + r.m.toFixed(3), 'samples=' + (r.samples > 0 ? 'yes' : 'no'), 'creators=' + (r.creators !== null ? r.creators.toFixed(3) : 'na'), 'adsOnCreators=' + (r.adsOnCreators !== null ? r.adsOnCreators.toFixed(3) : 'na'), state.example ? 'example' : 'user'].join('; ');
-  }
 
   /* ---------- several shops: a running total ---------- */
   var SHOPS = 'gmvmax-shops-v1', shops = [];
@@ -470,15 +459,16 @@
   function saveShops() { try { localStorage.setItem(SHOPS, JSON.stringify(shops)); } catch (e) { /* storage unavailable */ } }
   // Real ROI = brought back ÷ ad cost; break-even = credited sales ÷ brought back (= 1 ÷ kept per 1 of sales).
   function sums(o) {
-    var real = Math.max(0, o.back / o.C);
-    return { tt: o.G / o.C, real: real, be: o.back > 0 ? o.G / o.back : Infinity, net: o.back - o.C };
+    var K = o.K || o.C;
+    var real = Math.max(0, o.back / K);
+    return { tt: o.G / o.C, real: real, be: o.back > 0 ? o.G / o.back * (K / o.C) : Infinity, net: o.back - K };
   }
   function totals() {
     var t = {}, order = [];
     shops.forEach(function (x) {
       var k = MARKETS[x.market].cur;
-      if (!t[k]) { t[k] = { market: x.market, n: 0, C: 0, G: 0, back: 0, est: false }; order.push(k); }
-      t[k].n++; t[k].C += x.C; t[k].G += x.G; t[k].back += x.back;
+      if (!t[k]) { t[k] = { market: x.market, n: 0, C: 0, K: 0, G: 0, back: 0, est: false }; order.push(k); }
+      t[k].n++; t[k].C += x.C; t[k].K += x.K || x.C; t[k].G += x.G; t[k].back += x.back;
       if (x.mode === 'estimate') t[k].est = true;
     });
     return order.map(function (k) { return t[k]; });
@@ -495,7 +485,7 @@
       var c = sums(x);
       return '<tr><th scope="row">' + esc(x.name) + (x.mode === 'estimate' ? '<span class="shops__est">estimate</span>' : '') + '</th>' +
         '<td>' + r2(c.tt) + '</td><td><b>' + r2(c.real) + '</b></td><td>' + (isFinite(c.be) ? r2(c.be) : 'none') + '</td>' +
-        '<td>' + esc(money(x.C, x.market)) + '</td><td>' + esc(money(Math.max(0, x.back), x.market)) + '</td>' +
+        '<td>' + esc(money(x.K || x.C, x.market)) + '</td><td>' + esc(money(Math.max(0, x.back), x.market)) + '</td>' +
         '<td class="' + (c.net >= 0 ? 'made' : 'loss') + '">' + esc(signed(c.net, x.market)) + '</td>' +
         '<td>' + x.passed + ' of ' + x.checks + '</td>' +
         '<td><button type="button" class="shops__x" data-remove-shop="' + i + '" aria-label="Remove ' + esc(x.name) + '">×</button></td></tr>';
@@ -504,7 +494,7 @@
       var c = sums(t);
       return '<tr><th scope="row">All ' + t.n + ' shop' + (t.n > 1 ? 's' : '') + (T.length > 1 ? ' in ' + MARKETS[t.market].cur : '') + '</th>' +
         '<td>' + r2(c.tt) + '</td><td>' + r2(c.real) + '</td><td>' + (isFinite(c.be) ? r2(c.be) : 'none') + '</td>' +
-        '<td>' + esc(money(t.C, t.market)) + '</td><td>' + esc(money(Math.max(0, t.back), t.market)) + '</td>' +
+        '<td>' + esc(money(t.K, t.market)) + '</td><td>' + esc(money(Math.max(0, t.back), t.market)) + '</td>' +
         '<td class="' + (c.net >= 0 ? 'made' : 'loss') + '">' + esc(signed(c.net, t.market)) + '</td><td></td><td></td></tr>';
     }).join('');
     $('shopsTable').innerHTML = head + '<tbody>' + body + '</tbody><tfoot>' + foot + '</tfoot>';
@@ -512,7 +502,7 @@
   function totalLine() {
     return totals().map(function (t) {
       var c = sums(t);
-      return 'GMV Max check, ' + t.n + ' shop' + (t.n > 1 ? 's' : '') + (t.est ? ', some estimated' : '') + ': TikTok shows ROI ' + r2(c.tt) + '. After every cost the real ROI is ' + r2(c.real) + '. Break-even ROI: ' + (isFinite(c.be) ? r2(c.be) : 'none') + '. ' + (c.net >= 0 ? 'Made ' : 'Lost ') + money(Math.abs(c.net), t.market) + ' on ' + money(t.C, t.market) + ' of ads. Check yours: ' + SITE;
+      return 'GMV Max check, ' + t.n + ' shop' + (t.n > 1 ? 's' : '') + (t.est ? ', some estimated' : '') + ': TikTok shows ROI ' + r2(c.tt) + '. After every cost the real ROI is ' + r2(c.real) + '. Break-even ROI: ' + (isFinite(c.be) ? r2(c.be) : 'none') + '. ' + (c.net >= 0 ? 'Made ' : 'Lost ') + money(Math.abs(c.net), t.market) + ' on ' + money(t.K, t.market) + ' of ads. Check yours: ' + SITE;
     }).join('\n');
   }
   function addShop() {
@@ -523,7 +513,7 @@
     var same = shops.filter(function (x) { return x.base === base; }).length;
     var counted = runChecks().filter(function (c) { return c[3] !== false; });
     var name = same ? base + ' ' + (same + 1) : base;
-    shops.push({ name: name, base: base, market: state.market, mode: state.mode, C: r.C, G: r.G, T: r.T, kept: r.kept, back: r.back, passed: counted.filter(function (c) { return c[1] === 'ok'; }).length, checks: counted.length });
+    shops.push({ name: name, base: base, market: state.market, mode: state.mode, C: r.C, K: r.K, G: r.G, T: r.T, kept: r.kept, back: r.back, passed: counted.filter(function (c) { return c[1] === 'ok'; }).length, checks: counted.length });
     saveShops();
     renderShops();
     // Ready for the next shop: keep market, costs per item and sample cost; clear this shop's numbers.
@@ -575,23 +565,6 @@
     $('commission').value = '15'; $('refunds').value = '5';
     state.roi = null; state.dates = null; state.src = {};
   }
-  function fillExample() {
-    clearAll();
-    setText('boardMsg', '');
-    ['ads', 'analytics', 'payouts'].forEach(function (k) { $('paste-' + k).value = ''; });
-    state.example = true;
-    $('country').value = EXAMPLE.country;
-    applyMarket(EXAMPLE.market, true);
-    Object.keys(EXAMPLE.values).forEach(function (k) { $(k).value = EXAMPLE.values[k]; if (READS.indexOf(k) > -1) $(k).classList.add('is-filled'); });
-    state.roi = EXAMPLE.roi;
-    state.dates = { start: isoDay(EXAMPLE.start), end: isoDay(EXAMPLE.end) };
-    applyMode(EXAMPLE.mode);
-    applyCostMode(EXAMPLE.costMode);
-    var st = { ads: 'Read ad cost, gross revenue and ROI from our page.', analytics: 'Read GMV, orders, items sold and creators’ sales from our page.', payouts: 'Read the payout for every order placed in our dates.' };
-    Object.keys(st).forEach(function (k) { $('status-' + k).textContent = st[k]; $('status-' + k).setAttribute('data-state', 'ok'); });
-    shown.complete = false;
-    render();
-  }
   // Leaving the example clears all of our numbers, so yours never mix with ours.
   function leaveExample() {
     if (!state.example) return false;
@@ -604,7 +577,6 @@
   var HASH = { us: 'US', uk: 'UK', eu: 'EU', europe: 'EU', fr: 'EU', de: 'EU', it: 'EU', es: 'EU', ie: 'EU', my: 'MY', malaysia: 'MY', id: 'ID', indonesia: 'ID' };
   function fromHash() {
     var h = (location.hash || '').replace('#', '').toLowerCase();
-    if (h === 'example') { fillExample(); return true; }
     if (!HASH[h]) return false;
     leaveExample();
     if (['fr', 'de', 'it', 'es', 'ie'].indexOf(h) > -1) $('country').value = h.toUpperCase();
@@ -637,7 +609,6 @@
   document.addEventListener('click', function (e) {
     var t = e.target;
     if (!(t instanceof Element)) return;
-    if (t.closest('[data-example]')) { e.preventDefault(); fillExample(); }
     if (t.closest('[data-clear]')) {
       e.preventDefault();
       leaveExample();
@@ -659,23 +630,6 @@
     if (t.closest('[data-copy-total]')) copyText(totalLine(), $('shopsNote'), 'Copied the total. Paste it anywhere.');
   });
   function fallbackCopy(text) { var ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.className = 'visually-hidden'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e) { /* ignore */ } document.body.removeChild(ta); }
-  $('eaBench').addEventListener('change', render);
-
-  var IS_PREVIEW = (function () { try { return window.self !== window.top || /claude/.test(location.hostname) || location.protocol === 'file:'; } catch (e) { return true; } })();
-  $('eaForm').addEventListener('submit', function (ev) {
-    ev.preventDefault();
-    var email = $('eaEmail'), help = $('eaHelp'), btn = $('eaSubmit');
-    var ok = email.checkValidity() && email.value.trim().length > 3;
-    email.setAttribute('aria-invalid', String(!ok));
-    if (!ok) { help.textContent = 'That address looks incomplete. Write it as name@brand.com.'; email.focus(); return; }
-    if (IS_PREVIEW) { help.textContent = 'Preview: nothing was sent. On check.clyvant.ai this joins the early-access list.'; return; }
-    var r = compute();
-    $('jfResult').value = ($('eaBench').checked && !r.missing) ? benchLine(r) : '';
-    btn.setAttribute('aria-busy', 'true'); btn.disabled = true; btn.textContent = 'Sending';
-    fetch(FORM_URL, { method: 'POST', mode: 'no-cors', body: new FormData($('eaForm')) })
-      .then(function () { help.textContent = 'Done. ' + email.value.trim() + ' is on the early-access list.'; btn.textContent = 'On the list'; btn.removeAttribute('aria-busy'); })
-      .catch(function () { help.textContent = 'That didn’t go through. Try again in a minute.'; btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = 'Get early access'; });
-  });
 
   /* ---------- start ---------- */
   var board = document.querySelector('.board');
@@ -699,11 +653,11 @@
   loadShops();
   renderShops();
   window.addEventListener('hashchange', fromHash);
-  applyMarket('EU', true);
+  applyMarket('MY', true);
   applyMode('payouts');
   applyCostMode('item');
   if (!fromHash()) {
-    if (!load()) fillExample();
-    else render();
+    load();
+    render();
   }
 })();
